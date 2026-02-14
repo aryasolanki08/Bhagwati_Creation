@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  db:
+    image: postgres:14-alpine
+    container_name: bhagwati-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: bhagwati_creation
+      POSTGRES_USER: bhagwati_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-secure_password_change_this}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./server/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bhagwati_user -d bhagwati_creation"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: bhagwati-app
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    environment:
+      NODE_ENV: production
+      PORT: 5000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: bhagwati_creation
+      DB_USER: bhagwati_user
+      DB_PASSWORD: ${DB_PASSWORD:-secure_password_change_this}
+      JWT_SECRET: ${JWT_SECRET:-change_this_secret_key}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-change_this_refresh_secret}
+      JWT_EXPIRE: 15m
+      JWT_REFRESH_EXPIRE: 7d
+      CLIENT_URL: ${CLIENT_URL:-http://localhost:5000}
+    volumes:
+      - ./uploads:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:5000/api/health')"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+  # Nginx (Optional - for production with SSL)
+  # nginx:
+  #   image: nginx:alpine
+  #   container_name: bhagwati-nginx
+  #   restart: unless-stopped
+  #   ports:
+  #     - "80:80"
+  #     - "443:443"
+  #   volumes:
+  #     - ./nginx.conf:/etc/nginx/nginx.conf:ro
+  #     - ./ssl:/etc/nginx/ssl:ro
+  #   depends_on:
+  #     - app
+
+volumes:
+  postgres_data:
+    driver: local
+
+networks:
+  default:
+    name: bhagwati-network

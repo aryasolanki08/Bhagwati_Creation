@@ -1,0 +1,69 @@
+╔════════════════════════════════════════════════════════════════╗
+║     BHAGWATI CREATION - WINDOWS SETUP CHECKLIST               ║
+╚════════════════════════════════════════════════════════════════╝
+
+STEP 1: INSTALL NODE.JS
+□ Download from: https://nodejs.org
+□ Run installer (.msi file)
+□ Make sure "Add to PATH" is checked
+□ Complete installation
+□ Open NEW Command Prompt
+□ Verify: node --version
+□ Verify: npm --version
+
+STEP 2: INSTALL POSTGRESQL
+□ Download from: https://www.postgresql.org/download/windows/
+□ Run installer (.exe file)
+□ Set password (REMEMBER THIS!)
+□ Complete installation
+□ Add to PATH: C:\Program Files\PostgreSQL\15\bin
+□ Open NEW Command Prompt
+□ Verify: psql --version
+
+STEP 3: CONFIGURE PROJECT
+□ Open .env file in Notepad
+□ Update DB_PASSWORD with your PostgreSQL password
+□ Save the file
+
+STEP 4: INSTALL DEPENDENCIES
+□ Open Command Prompt in project folder
+□ Run: npm install
+□ Run: cd client
+□ Run: npm install
+□ Run: cd ..
+
+STEP 5: SETUP DATABASE
+□ Run: psql -U postgres -c "CREATE DATABASE bhagwati_creation;"
+□ Enter PostgreSQL password when prompted
+□ Run: node server/scripts/migrate.js
+□ Run: node server/scripts/seed.js
+
+STEP 6: START APPLICATION
+□ Run: npm run dev
+□ Wait for servers to start
+□ Open browser: http://localhost:5173
+□ Login with: admin@bhagwati.com / Admin@123
+
+╔════════════════════════════════════════════════════════════════╗
+║                    IMPORTANT NOTES                             ║
+╚════════════════════════════════════════════════════════════════╝
+
+✓ Always open a NEW terminal after installing software
+✓ Remember your PostgreSQL password
+✓ Default PostgreSQL user is: postgres
+✓ Default admin login: admin@bhagwati.com / Admin@123
+
+╔════════════════════════════════════════════════════════════════╗
+║                    DOWNLOAD LINKS                              ║
+╚════════════════════════════════════════════════════════════════╝
+
+Node.js:     https://nodejs.org
+PostgreSQL:  https://www.postgresql.org/download/windows/
+
+╔════════════════════════════════════════════════════════════════╗
+║                    NEED HELP?                                  ║
+╚════════════════════════════════════════════════════════════════╝
+
+Read: WINDOWS_SETUP.md (detailed guide)
+Read: INSTALLATION.md (full installation guide)
+Read: docs/troubleshooting.md (common issues)
