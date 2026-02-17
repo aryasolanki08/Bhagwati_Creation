@@ -3,9 +3,12 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FiX } from 'react-icons/fi';
 import api from '../services/api';
 import toast from 'react-hot-toast';
+import OCRUpload from './OCRUpload';
+import BatchDeliveryModal from './BatchDeliveryModal';
 
 const DeliveryModal = ({ delivery, onClose }) => {
   const queryClient = useQueryClient();
+  const [showOCR, setShowOCR] = useState(false);
   const [formData, setFormData] = useState({
     companyId: '',
     spoolSizeId: '',
@@ -15,6 +18,9 @@ const DeliveryModal = ({ delivery, onClose }) => {
     notes: ''
   });
   const [selectedFile, setSelectedFile] = useState(null);
+  const [pendingSizeMatch, setPendingSizeMatch] = useState(null);
+  const [showBatchModal, setShowBatchModal] = useState(false);
+  const [batchDeliveries, setBatchDeliveries] = useState([]);
 
   // Fetch companies
   const { data: companiesData } = useQuery({
@@ -48,6 +54,199 @@ const DeliveryModal = ({ delivery, onClose }) => {
       });
     }
   }, [delivery]);
+
+  // Auto-match size when spoolSizes loads and we have a pending size to match
+  useEffect(() => {
+    if (pendingSizeMatch && spoolSizes && spoolSizes.length > 0) {
+      console.log('🔄 spoolSizes loaded, attempting to match pending size:', pendingSizeMatch);
+      matchSize(pendingSizeMatch, spoolSizes);
+      setPendingSizeMatch(null); // Clear pending match
+    }
+  }, [spoolSizes, pendingSizeMatch]);
+
+  const matchSize = (sizeToMatch, availableSizes) => {
+    console.log('Matching size:', sizeToMatch);
+    console.log('Available sizes:', availableSizes.map(s => s.size_label));
+    
+    // Try exact match (ignoring spaces and case)
+    const normalizedOCRSize = sizeToMatch.replace(/\s/g, '').toLowerCase();
+    console.log('Normalized OCR size:', normalizedOCRSize);
+    
+    let matchingSize = availableSizes.find(s => {
+      const normalizedDBSize = s.size_label.replace(/\s/g, '').toLowerCase();
+      console.log(`Comparing "${normalizedOCRSize}" with "${normalizedDBSize}"`);
+      return normalizedDBSize === normalizedOCRSize;
+    });
+
+    // Try with different separators (x, X, *, ×)
+    if (!matchingSize) {
+      console.log('Exact match failed, trying pattern match...');
+      const sizePattern = sizeToMatch.match(/(\d+)\s*[xX*×]\s*(\d+)/);
+      if (sizePattern) {
+        const [, width, height] = sizePattern;
+        console.log(`Looking for size with width=${width}, height=${height}`);
+        
+        matchingSize = availableSizes.find(s => {
+          const sizeMatch = s.size_label.match(/(\d+)\s*[xX*×]\s*(\d+)/);
+          if (sizeMatch) {
+            console.log(`Checking ${s.size_label}: width=${sizeMatch[1]}, height=${sizeMatch[2]}`);
+            return sizeMatch[1] === width && sizeMatch[2] === height;
+          }
+          return false;
+        });
+      }
+    }
+    
+    if (matchingSize) {
+      console.log('✅ Size matched!', matchingSize.size_label, 'ID:', matchingSize.id);
+      setFormData(prev => ({ ...prev, spoolSizeId: matchingSize.id }));
+      toast.success(`Size matched: ${matchingSize.size_label}. Form auto-filled!`);
+    } else {
+      console.log('❌ No matching size found for:', sizeToMatch);
+      toast.warning(`Size "${sizeToMatch}" not found. Please select manually.`);
+    }
+  };
+
+  const handleOCRDataExtracted = (data, isMultiple) => {
+    console.log('OCR Data Extracted:', data, 'isMultiple:', isMultiple);
+    
+    // If multiple deliveries, show batch modal
+    if (isMultiple && Array.isArray(data) && data.length > 1) {
+      console.log('Multiple deliveries detected, opening batch modal');
+      setBatchDeliveries(data);
+      setShowBatchModal(true);
+      return;
+    }
+    
+    // Single delivery - auto-fill form
+    const singleData = Array.isArray(data) ? data[0] : data;
+    
+    // Auto-fill form with OCR data
+    const updates = {};
+
+    // Find matching company with fuzzy matching
+    if (singleData.companyName && companiesData?.companies) {
+      // Try exact match first
+      let matchingCompany = companiesData.companies.find(c => 
+        c.name.toLowerCase() === singleData.companyName.toLowerCase()
+      );
+
+      // Try partial match
+      if (!matchingCompany) {
+        matchingCompany = companiesData.companies.find(c => 
+          c.name.toLowerCase().includes(singleData.companyName.toLowerCase()) ||
+          singleData.companyName.toLowerCase().includes(c.name.toLowerCase())
+        );
+      }
+
+      // Try fuzzy match (remove spaces, special chars)
+      if (!matchingCompany) {
+        const normalizeString = (str) => str.toLowerCase().replace(/[^a-z0-9]/g, '');
+        const normalizedOCR = normalizeString(singleData.companyName);
+        
+        matchingCompany = companiesData.companies.find(c => {
+          const normalizedCompany = normalizeString(c.name);
+          return normalizedCompany.includes(normalizedOCR) || 
+                 normalizedOCR.includes(normalizedCompany) ||
+                 levenshteinDistance(normalizedOCR, normalizedCompany) <= 3;
+        });
+      }
+
+      if (matchingCompany) {
+        updates.companyId = matchingCompany.id;
+        console.log('Matched Company:', matchingCompany.name, matchingCompany.id);
+        toast.success(`Company matched: ${matchingCompany.name}`);
+      } else {
+        console.log('No matching company found for:', singleData.companyName);
+        console.log('Available companies:', companiesData.companies.map(c => c.name));
+        toast.warning(`Company "${singleData.companyName}" not found. Please select manually.`);
+      }
+    }
+
+    // Set quantity
+    if (singleData.quantity) {
+      updates.quantity = singleData.quantity;
+      console.log('Set Quantity:', singleData.quantity);
+    }
+
+    // Set date
+    if (singleData.date) {
+      updates.deliveryDate = singleData.date;
+      console.log('Set Date:', singleData.date);
+    }
+
+    // Update form immediately
+    setFormData(prev => {
+      const newData = { ...prev, ...updates };
+      console.log('Updated Form Data:', newData);
+      return newData;
+    });
+
+    // Scroll to form fields
+    setTimeout(() => {
+      const formElement = document.querySelector('form');
+      if (formElement) {
+        const firstInput = formElement.querySelector('select[name="companyId"]');
+        if (firstInput) {
+          firstInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    }, 300);
+
+    // Store size for matching when spoolSizes loads
+    if (singleData.spoolSize) {
+      console.log('OCR Size to match:', singleData.spoolSize);
+      
+      if (updates.companyId) {
+        console.log('Company matched, setting pending size match...');
+        setPendingSizeMatch(singleData.spoolSize);
+        
+        // Also try immediate match if sizes are already loaded
+        if (spoolSizes && spoolSizes.length > 0) {
+          console.log('Sizes already loaded, matching immediately...');
+          matchSize(singleData.spoolSize, spoolSizes);
+          setPendingSizeMatch(null);
+        }
+      } else {
+        console.log('⚠️ Company not matched, cannot match size yet');
+        toast.warning('Company not found. Please select company, then we\'ll match the size.');
+      }
+    }
+    
+    // If we have any updates, show success message
+    if (Object.keys(updates).length > 0) {
+      toast.success('Some fields auto-filled! Please review and complete the form below.');
+    }
+  };
+
+  // Simple Levenshtein distance for fuzzy matching
+  const levenshteinDistance = (str1, str2) => {
+    const matrix = [];
+    
+    for (let i = 0; i <= str2.length; i++) {
+      matrix[i] = [i];
+    }
+    
+    for (let j = 0; j <= str1.length; j++) {
+      matrix[0][j] = j;
+    }
+    
+    for (let i = 1; i <= str2.length; i++) {
+      for (let j = 1; j <= str1.length; j++) {
+        if (str2.charAt(i - 1) === str1.charAt(j - 1)) {
+          matrix[i][j] = matrix[i - 1][j - 1];
+        } else {
+          matrix[i][j] = Math.min(
+            matrix[i - 1][j - 1] + 1,
+            matrix[i][j - 1] + 1,
+            matrix[i - 1][j] + 1
+          );
+        }
+      }
+    }
+    
+    return matrix[str2.length][str1.length];
+  };
 
   const mutation = useMutation({
     mutationFn: async (data) => {
@@ -101,15 +300,42 @@ const DeliveryModal = ({ delivery, onClose }) => {
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 overflow-y-auto">
-      <div className="bg-white dark:bg-gray-800 rounded-lg max-w-2xl w-full my-8">
-        <div className="flex justify-between items-center p-6 border-b border-gray-200 dark:border-gray-700">
+      <div className="bg-white dark:bg-gray-800 rounded-lg max-w-2xl w-full my-8 max-h-[90vh] overflow-y-auto">
+        <div className="flex justify-between items-center p-6 border-b border-gray-200 dark:border-gray-700 sticky top-0 bg-white dark:bg-gray-800 z-10">
           <h2 className="text-2xl font-bold">{delivery ? 'Edit Delivery' : 'Add Delivery'}</h2>
-          <button onClick={onClose} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg">
-            <FiX className="w-5 h-5" />
+          <button onClick={onClose} className="text-gray-500 hover:text-gray-700">
+            <FiX size={24} />
           </button>
         </div>
-        
-        <form onSubmit={handleSubmit} className="p-6 space-y-4">
+
+        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+          {/* OCR Upload Section - Only for new deliveries */}
+          {!delivery && (
+            <div className="space-y-3 border-b border-gray-200 dark:border-gray-700 pb-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <label className="text-sm font-medium text-gray-700 dark:text-gray-300">
+                    Quick Add with Image (OCR)
+                  </label>
+                  <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                    Upload a challan image to auto-fill the form
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowOCR(!showOCR)}
+                  className="text-sm text-primary-600 hover:text-primary-700 font-medium"
+                >
+                  {showOCR ? 'Hide' : 'Show'} OCR Upload
+                </button>
+              </div>
+              
+              {showOCR && (
+                <OCRUpload onDataExtracted={handleOCRDataExtracted} />
+              )}
+            </div>
+          )}
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <label className="block text-sm font-medium mb-2">Company *</label>
@@ -238,6 +464,18 @@ const DeliveryModal = ({ delivery, onClose }) => {
           </div>
         </form>
       </div>
+      
+      {/* Batch Delivery Modal */}
+      {showBatchModal && (
+        <BatchDeliveryModal 
+          deliveries={batchDeliveries}
+          onClose={() => {
+            setShowBatchModal(false);
+            setBatchDeliveries([]);
+            onClose(); // Close parent modal too
+          }}
+        />
+      )}
     </div>
   );
 };

@@ -16,6 +16,7 @@ const deliveryRoutes = require('./routes/delivery.routes');
 const dashboardRoutes = require('./routes/dashboard.routes');
 const reportRoutes = require('./routes/report.routes');
 const auditRoutes = require('./routes/audit.routes');
+const aiRoutes = require('./routes/ai.routes');
 const { errorHandler } = require('./middleware/errorHandler');
 const { setupSwagger } = require('./config/swagger');
 
@@ -60,6 +61,7 @@ app.use('/api/deliveries', deliveryRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/reports', reportRoutes);
 app.use('/api/audit', auditRoutes);
+app.use('/api/ai', aiRoutes);
 
 // Swagger documentation
 setupSwagger(app);

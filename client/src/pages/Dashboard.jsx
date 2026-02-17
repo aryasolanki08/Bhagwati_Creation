@@ -3,6 +3,7 @@ import { FiPackage, FiTruck, FiDollarSign, FiTrendingUp } from 'react-icons/fi';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import api from '../services/api';
 import { format } from 'date-fns';
+import AIInsights from '../components/AIInsights';
 
 const Dashboard = () => {
   const { data, isLoading } = useQuery({
@@ -76,6 +77,8 @@ const Dashboard = () => {
           </div>
         ))}
       </div>
+
+      <AIInsights />
 
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
